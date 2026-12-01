@@ -6,14 +6,14 @@
 
 **中文** · [English](#english)
 
-一个 Windows 托盘小工具，用来随时查看 Kimi / GLM Coding Plan 的订阅额度：悬停托盘图标即可看到用量卡片，也提供本地 Web 面板。每 5 分钟自动刷新，支持 5 小时窗口、周额度、剩余量与重置时间。
+一个 Windows 托盘小工具，用来随时查看 Kimi、GLM 和国内 MiniMax 的订阅额度。悬停托盘图标即可看到用量卡片，也提供本地 Web 面板。每 5 分钟自动刷新，支持 5 小时窗口、周额度、剩余量与重置时间。
 
 > 仅供个人查看自己的账户额度使用。API Key 只保存在本机环境变量中，不会写入代码或上传到任何第三方服务器。
 
 ## 功能特性
 
 - Windows 系统托盘常驻，悬停图标即弹出图形化额度卡片
-- 支持 Kimi Coding Plan 与智谱 GLM Coding Plan
+- 支持 Kimi Coding Plan、智谱 GLM Coding Plan 和 MiniMax 国内站 Token Plan
 - 展示 5 小时窗口、周/订阅周期的已用、剩余、百分比和重置时间
 - 内置本地 Web 面板：`http://127.0.0.1:26000`
 - 每 5 分钟自动刷新，右键菜单支持“立即刷新”
@@ -40,6 +40,7 @@ python -m pip install -r requirements.txt
 ```powershell
 $env:KIMI_API_KEY = "你的 Kimi API Key"
 $env:ZHIPU_API_KEY = "你的智谱 API Key"
+$env:MINIMAX_API_KEY = "你的 MiniMax 国内站 Token Plan API Key"
 python main.py
 ```
 
@@ -48,9 +49,10 @@ python main.py
 ```powershell
 setx KIMI_API_KEY "你的 Kimi API Key"
 setx ZHIPU_API_KEY "你的智谱 API Key"
+setx MINIMAX_API_KEY "你的 MiniMax 国内站 Token Plan API Key"
 ```
 
-> 只填写你实际使用的平台 Key 即可，未配置的平台会在卡片中显示“未设置 xxx_API_KEY”。
+> 只填写你实际使用的平台 Key 即可。面板只显示查询到有效订阅额度的平台。
 
 ### 4. 运行
 
@@ -103,7 +105,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_shortcut.ps1 -PythonExe "C:\Pat
 ## 常见问题
 
 - **看不到悬浮卡片？** 先确认程序已在系统托盘运行；如果托盘图标被折叠，可在 Windows 设置中将其设为常显。
-- **显示“未设置 API Key”？** 环境变量需要在启动 `main.py` 前设置；使用 `setx` 后需要重新打开终端或重新启动程序。
+- **看不到某个平台的额度？** 检查环境变量中是否设置了对应的订阅 Key。通过 `setx` 设置后，从新开的终端启动程序。
 - **Web 面板打不开？** 检查端口 `26000` 是否被占用；本面板只监听 `127.0.0.1`，仅供本机访问。
 - **数据多久刷新？** 默认 5 分钟一次，可在右键菜单选择“立即刷新”。
 
@@ -119,14 +121,14 @@ powershell -ExecutionPolicy Bypass -File .\setup_shortcut.ps1 -PythonExe "C:\Pat
 
 [中文](#chinese) · **English**
 
-A lightweight Windows system tray utility for checking your Kimi / GLM Coding Plan subscription quotas. Hover the tray icon to see a compact usage card, or open the local web panel. Data refreshes every 5 minutes, covering 5-hour windows, weekly/subscription quotas, remaining tokens, and reset times.
+A lightweight Windows system tray utility for checking Kimi, GLM, and MiniMax China subscription quotas. Hover the tray icon to see a compact usage card, or open the local web panel. Data refreshes every 5 minutes and shows 5-hour windows, weekly or subscription quotas, remaining quota, and reset times.
 
 > For personal account monitoring only. API keys stay in local environment variables and are never committed to the repository or sent to any third-party server.
 
 ## Features
 
 - Resident Windows tray app with a hover usage card
-- Supports Kimi Coding Plan and Zhipu GLM Coding Plan
+- Supports Kimi Coding Plan, Zhipu GLM Coding Plan, and MiniMax China Token Plan
 - Shows used / remaining / percentage / reset time for 5-hour and weekly windows
 - Built-in local web panel at `http://127.0.0.1:26000`
 - Auto refresh every 5 minutes, with manual refresh from the tray menu
@@ -151,6 +153,7 @@ python -m pip install -r requirements.txt
 ```powershell
 $env:KIMI_API_KEY = "your Kimi API key"
 $env:ZHIPU_API_KEY = "your Zhipu API key"
+$env:MINIMAX_API_KEY = "your MiniMax China Token Plan API key"
 python main.py
 ```
 
@@ -159,9 +162,10 @@ To persist them as user environment variables (reopen the terminal afterwards):
 ```powershell
 setx KIMI_API_KEY "your Kimi API key"
 setx ZHIPU_API_KEY "your Zhipu API key"
+setx MINIMAX_API_KEY "your MiniMax China Token Plan API key"
 ```
 
-Only configure the keys you actually use; providers without a key will show a friendly message.
+Only configure the keys you use. The panel displays providers with valid subscription quota data.
 
 ### 4. Run
 
@@ -208,7 +212,7 @@ powershell -ExecutionPolicy Bypass -File .\setup_shortcut.ps1 -PythonExe "C:\Pat
 ## FAQ
 
 - **No hover card?** Make sure the app is running in the system tray; enable “show icon” if Windows hides it.
-- **“API key not set”?** Set environment variables before launching `main.py`; reopen the terminal after `setx`.
+- **Missing a provider's quota?** Check that the matching environment variable contains a subscription key. After using `setx`, launch the app from a new terminal.
 - **Web panel unavailable?** Check whether port `26000` is already in use. The panel binds to `127.0.0.1` only.
 - **Refresh interval?** Every 5 minutes by default; manual refresh is available from the tray menu.
 

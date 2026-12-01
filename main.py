@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Usage Tray — Kimi & GLM coding plan quota monitor.
+"""Usage Tray — coding plan quota monitor.
 
 System tray icon.  Hovering over the icon shows a graphical popup card
 (tkinter, frameless, always-on-top) with progress bars and reset times.
@@ -43,6 +43,14 @@ KIMI_API = "https://api.kimi.com/coding/v1/usages"
 KIMI_ME_API = "https://api.kimi.com/coding/v1/me"
 GLM_API = "https://open.bigmodel.cn/api/monitor/usage/quota/limit"
 GEMINI_LOCAL_API = "http://127.0.0.1:8045/api/accounts"
+MINIMAX_API = "https://www.minimax.cn/v1/token_plan/remains"
+
+PROVIDERS = {
+    "kimi": ("Kimi", "#22d3ee"),
+    "glm": ("GLM", "#a78bfa"),
+    "gemini": ("Gemini", "#f59e0b"),
+    "minimax": ("MiniMax", "#f472b6"),
+}
 
 LOG_PATH.parent.mkdir(exist_ok=True)
 logging.basicConfig(
@@ -323,13 +331,55 @@ def parse_kimi_payload(d: dict[str, Any]) -> tuple[list[Window], str]:
     return windows, level
 
 
+def parse_minimax_payload(payload: Any) -> list[Window]:
+    """Return the shared MiniMax Token Plan quota windows."""
+    response = payload.get("base_resp") if isinstance(payload, dict) else None
+    if not isinstance(response, dict):
+        raise ValueError("MiniMax 额度响应格式无效")
+    status = _number(response.get("status_code"))
+    if status != 0:
+        raise ValueError(f"MiniMax API 状态码 {status:g}" if status is not None
+                         else "MiniMax API 响应缺少状态码")
+
+    rows = payload.get("model_remains") or []
+    if not isinstance(rows, list):
+        raise ValueError("MiniMax 额度响应格式无效")
+    quotas = {row["model_name"]: row for row in rows
+              if isinstance(row, dict) and isinstance(row.get("model_name"), str)}
+    quota = quotas.get("general") or quotas.get("MiniMax-M*")
+    if quota is None:
+        return []
+
+    windows: list[Window] = []
+    for label, prefix, reset_field in (
+        ("5小时额度", "current_interval", "end_time"),
+        ("周额度", "current_weekly", "weekly_end_time"),
+    ):
+        if _number(quota.get(f"{prefix}_status")) == 3:
+            continue
+        reset_ms = _number(quota.get(reset_field)) or 0.0
+        reset_epoch = reset_ms / 1000.0
+        remaining_pct = _number(quota.get(f"{prefix}_remaining_percent"))
+        if remaining_pct is not None and 0 <= remaining_pct <= 100:
+            used_pct = round(100.0 - remaining_pct, 2)
+            windows.append(Window(label, 100.0, used_pct, remaining_pct,
+                                  used_pct, reset_epoch, True))
+            continue
+        total = _number(quota.get(f"{prefix}_total_count"))
+        # MiniMax's legacy usage_count field contains the remaining count.
+        remaining = _number(quota.get(f"{prefix}_usage_count"))
+        if total is not None and remaining is not None and 0 <= remaining <= total:
+            window = _count_window(label, total, None, remaining, reset_epoch)
+            if window is not None:
+                windows.append(window)
+    return windows
+
+
 class UsageStore:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._data: dict[str, Provider] = {
-            "kimi": Provider("Kimi"),
-            "glm": Provider("GLM"),
-            "gemini": Provider("Gemini"),
+            key: Provider(name) for key, (name, _) in PROVIDERS.items()
         }
 
     def snapshot(self) -> dict[str, Provider]:
@@ -344,6 +394,7 @@ class UsageStore:
         threading.Thread(target=self._fetch_kimi, daemon=True).start()
         threading.Thread(target=self._fetch_glm, daemon=True).start()
         threading.Thread(target=self._fetch_gemini, daemon=True).start()
+        threading.Thread(target=self._fetch_minimax, daemon=True).start()
 
     def _fetch_kimi(self) -> None:
         key = os.environ.get("KIMI_API_KEY", "")
@@ -493,6 +544,30 @@ class UsageStore:
             log.exception("Gemini fetch failed: %s", exc)
             self.set("gemini", Provider("Gemini", error=str(exc)))
 
+    def _fetch_minimax(self) -> None:
+        key = self._latest_env_key("MINIMAX_API_KEY").strip()
+        if not key:
+            self.set("minimax", Provider("MiniMax", error="未设置 MINIMAX_API_KEY"))
+            return
+
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        try:
+            response = requests.get(MINIMAX_API, headers=headers, timeout=15, allow_redirects=False)
+            if response.status_code != 200:
+                raise ValueError(f"MiniMax HTTP {response.status_code}")
+            windows = parse_minimax_payload(response.json())
+        except requests.RequestException as exc:
+            error = f"MiniMax 额度请求失败（{type(exc).__name__}）"
+        except ValueError as exc:
+            error = str(exc)
+        else:
+            self.set("minimax", Provider("MiniMax", True, windows=windows, fetched_at=time.time()))
+            log.info("MiniMax fetched: %s", [(w.label, w.remaining_pct) for w in windows])
+            return
+
+        self.set("minimax", Provider("MiniMax", error=error))
+        log.warning("%s", error)
+
 
 def _fmt_pct(value: float) -> str:
     """Keep ratio precision without noisy trailing zeroes."""
@@ -590,7 +665,6 @@ class PopupCard:
         c = self._root
         BG, CARD = "#0b1020", "#151c2f"
         FG, MUTED = "#e5e7eb", "#8b95a8"
-        CYAN, VIOLET = "#22d3ee", "#a78bfa"
 
         f = tk.Frame(c, bg=BG, padx=0, pady=0)
         f.pack(fill=tk.BOTH, expand=True, padx=_s(1), pady=_s(1))
@@ -600,8 +674,7 @@ class PopupCard:
         self._title.pack(pady=(_s(14), _s(4)), fill=tk.X)
 
         self._rows: dict[str, tuple[tk.Frame, tk.Frame, tk.Label, tk.Label, str]] = {}
-        AMBER = "#f59e0b"
-        for key, name, accent in (("kimi", "Kimi", CYAN), ("glm", "GLM", VIOLET), ("gemini", "Gemini", AMBER)):
+        for key, (name, accent) in PROVIDERS.items():
             card = tk.Frame(f, bg=CARD)
             head = tk.Frame(card, bg=CARD, padx=_s(14), pady=_s(10))
             head.pack(fill=tk.X)
@@ -799,8 +872,7 @@ class Handler(BaseHTTPRequestHandler):
             snap = STORE.snapshot()
             items = []
             latest = 0.0
-            for key in ("kimi", "glm", "gemini"):
-                p = snap[key]
+            for p in snap.values():
                 if p.has_quota:
                     latest = max(latest, p.fetched_at)
                 items.append({
@@ -872,8 +944,7 @@ def poll_loop():
 
 def _hover_text(snap: dict[str, Provider]) -> str:
     lines = ["Coding Plan 额度"]
-    for key in ("kimi", "glm", "gemini"):
-        p = snap[key]
+    for p in snap.values():
         if not p.has_quota:
             continue
         parts = [
